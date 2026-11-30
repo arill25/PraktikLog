@@ -13,7 +13,7 @@
 /frontend/build/
 /frontend/.flutter-plugins
 /frontend/.flutter-plugins-dependencies
-*.iml
+*.iml   
 
 # IDE dan OS
 .idea/
