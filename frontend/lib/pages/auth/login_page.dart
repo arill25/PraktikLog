@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../service/api_service.dart';
+import '../mahasiswa/mahasiswa_dashboard.dart';
+import '../dosen/dosen_dashboard.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -57,7 +59,26 @@ class _LoginPageState extends State<LoginPage> {
         debugPrint('Nama: ${result['user']['name']}');
         debugPrint('Role: $role');
 
-        // Dashboard akan kita hubungkan pada tahap berikutnya.
+        if (role == 'mahasiswa') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(
+              builder: (context) => const MahasiswaDashboardPage(),
+            ),
+          );
+        } else if (role == 'dosen') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (context) => const DosenDashboardPage()),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Role pengguna tidak dikenali.'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
       }
     } catch (e) {
       if (!mounted) return;
