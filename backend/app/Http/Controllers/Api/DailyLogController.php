@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\DailyLog;
 use App\Models\InternshipAssignment;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class DailyLogController extends Controller
 {
@@ -46,8 +48,8 @@ class DailyLogController extends Controller
             'data' => $logs,
         ]);
     }
-
-    // Membuat laporan aktivitas baru
+   
+    // Membuat laporan aktivitas baru beserta lampirannya
     public function store(Request $request)
     {
         if ($error = $this->checkMahasiswa($request)) {
@@ -61,6 +63,10 @@ class DailyLogController extends Controller
             'start_time' => 'nullable|date_format:H:i',
             'end_time' => 'nullable|date_format:H:i',
             'status' => 'required|in:draft,submitted',
+
+            // Validasi lampiran
+            'attachments' => 'nullable|array|max:5',
+            'attachments.*' => 'file|mimes:jpg,jpeg,png,pdf|max:5120',
         ]);
 
         if (
@@ -86,10 +92,46 @@ class DailyLogController extends Controller
             ], 404);
         }
 
-        $log = DailyLog::create([
-            ...$validated,
-            'assignment_id' => $assignment->id,
-        ]);
+        // Pisahkan data lampiran dari data laporan
+        $files = $request->file('attachments', []);
+        unset($validated['attachments']);
+
+        // Menyimpan file dan data laporan
+        $storedPaths = [];
+
+        try {
+            $log = DB::transaction(function () use (
+                $validated,
+                $assignment,
+                $files,
+                &$storedPaths
+            ) {
+                $log = DailyLog::create([
+                    ...$validated,
+                    'assignment_id' => $assignment->id,
+                ]);
+
+                foreach ($files as $file) {
+                    $path = $file->store('attachments', 'public');
+
+                    $storedPaths[] = $path;
+
+                    $log->attachments()->create([
+                        'file_name' => $file->getClientOriginalName(),
+                        'file_path' => $path,
+                        'file_type' => $file->getMimeType(),
+                        'file_size' => $file->getSize(),
+                    ]);
+                }
+
+                return $log->load('attachments');
+            });
+        } catch (\Throwable $e) {
+            // Hapus file jika transaksi database gagal
+            Storage::disk('public')->delete($storedPaths);
+
+            throw $e;
+        }
 
         return response()->json([
             'success' => true,

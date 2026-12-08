@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../service/api_service.dart';
 
+import 'package:file_picker/file_picker.dart';
+
 class AktivitasPage extends StatefulWidget {
   final Future<void> Function()? onLogSaved;
 
@@ -22,6 +24,7 @@ class _AktivitasPageState extends State<AktivitasPage> {
   TimeOfDay endTime = const TimeOfDay(hour: 12, minute: 0);
 
   bool isSaving = false;
+  List<PlatformFile> selectedAttachments = [];
 
   String formatDate(DateTime date) {
     return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
@@ -81,6 +84,7 @@ class _AktivitasPageState extends State<AktivitasPage> {
       startTime: formatTime(startTime),
       endTime: formatTime(endTime),
       status: status,
+      attachments: selectedAttachments,
     );
 
     if (!mounted) return;
@@ -94,7 +98,8 @@ class _AktivitasPageState extends State<AktivitasPage> {
       ),
     );
 
-    if (result['success'] == true) {
+    if (result['success'] == true) selectedAttachments.clear();
+    {
       _titleController.clear();
       _descriptionController.clear();
 
@@ -107,6 +112,60 @@ class _AktivitasPageState extends State<AktivitasPage> {
       // Memperbarui data dashboard secara otomatis
       await widget.onLogSaved?.call();
     }
+  }
+
+  Future<void> pickAttachments() async {
+    final remainingSlots = 5 - selectedAttachments.length;
+
+    if (remainingSlots <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Maksimal hanya 5 file lampiran.')),
+      );
+      return;
+    }
+
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
+    );
+
+    if (!mounted || files.isEmpty) return;
+
+    if (selectedAttachments.length + files.length > 5) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Maksimal hanya 5 file lampiran.')),
+      );
+      return;
+    }
+
+    for (final file in files) {
+      final fileSize = file.lengthSync();
+
+      if (fileSize == null || fileSize > 5 * 1024 * 1024) {
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${file.name} melebihi batas 5 MB atau tidak dapat dibaca.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      selectedAttachments.addAll(files);
+    });
+  }
+
+  void removeAttachment(int index) {
+    setState(() {
+      selectedAttachments.removeAt(index);
+    });
   }
 
   @override
@@ -223,7 +282,11 @@ class _AktivitasPageState extends State<AktivitasPage> {
                   ),
                 ],
               ),
+              const SizedBox(height: 20),
 
+              buildAttachmentSection(),
+
+              const SizedBox(height: 5),
               const SizedBox(height: 25),
 
               SizedBox(
@@ -273,6 +336,106 @@ class _AktivitasPageState extends State<AktivitasPage> {
             ],
           ),
         ),
+      ],
+    );
+  }
+
+  Widget buildAttachmentSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Bukti Aktivitas',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Unggah foto atau dokumen sebagai bukti kegiatan.',
+          style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+        ),
+        const SizedBox(height: 10),
+
+        OutlinedButton.icon(
+          onPressed: isSaving ? null : pickAttachments,
+          icon: const Icon(Icons.attach_file),
+          label: const Text('Pilih File Lampiran'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: const Color(0xFF2563EB),
+            side: const BorderSide(color: Color(0xFF2563EB)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 6),
+
+        Text(
+          'Format: JPG, JPEG, PNG, PDF • Maks. 5 file • 5 MB/file',
+          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+        ),
+
+        if (selectedAttachments.isNotEmpty) ...[
+          const SizedBox(height: 12),
+
+          ...selectedAttachments.asMap().entries.map((entry) {
+            final index = entry.key;
+            final file = entry.value;
+            final isPdf = file.extension?.toLowerCase() == 'pdf';
+
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    isPdf
+                        ? Icons.picture_as_pdf_outlined
+                        : Icons.image_outlined,
+                    color: const Color(0xFF2563EB),
+                    size: 25,
+                  ),
+                  const SizedBox(width: 10),
+
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          file.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          '${((file.lengthSync() ?? 0) / (1024 * 1024)).toStringAsFixed(2)} MB',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  IconButton(
+                    onPressed: isSaving ? null : () => removeAttachment(index),
+                    icon: const Icon(Icons.close, color: Colors.red, size: 20),
+                    tooltip: 'Hapus lampiran',
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
       ],
     );
   }

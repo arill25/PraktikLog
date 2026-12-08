@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -161,7 +162,7 @@ class ApiService {
     }
   }
 
-  // Membuat laporan aktivitas
+  // Membuat laporan aktivitas beserta lampirannya
   static Future<Map<String, dynamic>> createDailyLog({
     required String activityDate,
     required String title,
@@ -169,26 +170,54 @@ class ApiService {
     required String startTime,
     required String endTime,
     required String status,
+    List<PlatformFile> attachments = const [],
   }) async {
     try {
       final token = await getToken();
 
-      final response = await http.post(
+      if (token == null) {
+        return {
+          'success': false,
+          'message': 'Token tidak ditemukan. Silakan login kembali.',
+        };
+      }
+
+      final request = http.MultipartRequest(
+        'POST',
         Uri.parse('$baseUrl/mahasiswa/logs'),
-        headers: {
-          'Accept': 'application/json',
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
-        body: jsonEncode({
-          'activity_date': activityDate,
-          'title': title,
-          'description': description,
-          'start_time': startTime,
-          'end_time': endTime,
-          'status': status,
-        }),
       );
+
+      request.headers.addAll({
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      });
+
+      // Data laporan
+      request.fields.addAll({
+        'activity_date': activityDate,
+        'title': title,
+        'description': description,
+        'start_time': startTime,
+        'end_time': endTime,
+        'status': status,
+      });
+
+      // Lampiran aktivitas
+
+      for (final file in attachments) {
+        final bytes = await file.readAsBytes();
+
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'attachments[]',
+            bytes,
+            filename: file.name,
+          ),
+        );
+      }
+
+      final streamedResponse = await request.send();
+      final response = await http.Response.fromStream(streamedResponse);
 
       final data = jsonDecode(response.body);
 

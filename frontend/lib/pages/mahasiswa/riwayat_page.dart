@@ -15,6 +15,13 @@ class _RiwayatPageState extends State<RiwayatPage> {
   String? errorMessage;
   String selectedFilter = 'Semua';
 
+  String attachmentUrl(dynamic path) {
+    final baseUrl = ApiService.baseUrl.replaceFirst('/api', '');
+    final fileName = path.toString().split('/').last;
+
+    return '$baseUrl/media/$fileName';
+  }
+
   static const primaryColor = Color(0xFF2563EB);
 
   @override
@@ -383,6 +390,11 @@ class _RiwayatPageState extends State<RiwayatPage> {
                   const SizedBox(height: 7),
                   Text(detail['description'] ?? '-'),
                   const SizedBox(height: 20),
+
+                  buildAttachments(detail['attachments'] as List? ?? []),
+
+                  const SizedBox(height: 20),
+
                   if (!isDraft) ...[
                     const Text(
                       'Komentar Dosen',
@@ -447,6 +459,122 @@ class _RiwayatPageState extends State<RiwayatPage> {
           ),
         );
       },
+    );
+  }
+
+  Widget buildAttachments(List attachments) {
+    if (attachments.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Bukti Aktivitas',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Belum ada lampiran.',
+            style: TextStyle(color: Colors.grey.shade600),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Bukti Aktivitas',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 10),
+
+        ...attachments.map((attachment) {
+          final fileName = attachment['file_name'] ?? 'Lampiran';
+          final fileType = (attachment['file_type'] ?? '').toString();
+          final filePath = attachment['file_path'] ?? '';
+          final isImage = fileType.startsWith('image/');
+
+          return Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (isImage)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.network(
+                      attachmentUrl(filePath),
+                      width: double.infinity,
+                      height: 180,
+                      fit: BoxFit.cover,
+                      loadingBuilder: (context, child, progress) {
+                        if (progress == null) return child;
+
+                        return const SizedBox(
+                          height: 180,
+                          child: Center(child: CircularProgressIndicator()),
+                        );
+                      },
+                      errorBuilder: (context, error, stackTrace) {
+                        return const SizedBox(
+                          height: 100,
+                          child: Center(
+                            child: Icon(
+                              Icons.broken_image_outlined,
+                              size: 35,
+                              color: Colors.grey,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  )
+                else
+                  const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Icon(
+                      Icons.picture_as_pdf_outlined,
+                      size: 40,
+                      color: Colors.red,
+                    ),
+                  ),
+
+                const SizedBox(height: 8),
+
+                Row(
+                  children: [
+                    Icon(
+                      isImage
+                          ? Icons.image_outlined
+                          : Icons.picture_as_pdf_outlined,
+                      color: primaryColor,
+                      size: 19,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        fileName.toString(),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }),
+      ],
     );
   }
 
