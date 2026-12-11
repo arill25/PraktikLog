@@ -266,7 +266,7 @@ class ApiService {
     }
   }
 
-  // Memperbarui laporan draft atau mengirimkannya ke dosen
+  // Memperbarui laporan draft beserta lampirannya
   static Future<Map<String, dynamic>> updateDailyLog({
     required int id,
     required String activityDate,
@@ -275,27 +275,61 @@ class ApiService {
     required String startTime,
     required String endTime,
     required String status,
+    List<PlatformFile> attachments = const [],
+    List<int> removeAttachmentIds = const [],
   }) async {
     try {
       final token = await getToken();
 
-      final response = await http.put(
+      if (token == null) {
+        return {
+          'success': false,
+          'message': 'Token tidak ditemukan. Silakan login kembali.',
+        };
+      }
+
+      // Gunakan POST dengan method spoofing agar multipart terbaca Laravel.
+      final request = http.MultipartRequest(
+        'POST',
         Uri.parse('$baseUrl/mahasiswa/logs/$id'),
-        headers: {
-          'Accept': 'application/json',
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
-        body: jsonEncode({
-          'activity_date': activityDate,
-          'title': title,
-          'description': description,
-          'start_time': startTime,
-          'end_time': endTime,
-          'status': status,
-        }),
       );
 
+      request.headers.addAll({
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      });
+
+      request.fields.addAll({
+        '_method': 'PUT',
+        'activity_date': activityDate,
+        'title': title,
+        'description': description,
+        'start_time': startTime,
+        'end_time': endTime,
+        'status': status,
+      });
+
+      // ID lampiran lama yang ingin dihapus.
+      for (int i = 0; i < removeAttachmentIds.length; i++) {
+        request.fields['remove_attachment_ids[$i]'] = removeAttachmentIds[i]
+            .toString();
+      }
+
+      // File lampiran baru.
+      for (final file in attachments) {
+        final bytes = await file.readAsBytes();
+
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'attachments[]',
+            bytes,
+            filename: file.name,
+          ),
+        );
+      }
+
+      final streamedResponse = await request.send();
+      final response = await http.Response.fromStream(streamedResponse);
       final data = jsonDecode(response.body);
 
       if (response.statusCode == 200 && data['success'] == true) {
@@ -305,6 +339,7 @@ class ApiService {
       return {
         'success': false,
         'message': data['message'] ?? 'Gagal memperbarui laporan.',
+        'errors': data['errors'],
       };
     } catch (e) {
       return {

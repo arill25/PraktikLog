@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../service/api_service.dart';
 
@@ -165,6 +166,7 @@ class _DosenLogDetailPageState extends State<DosenLogDetailPage> {
     final internship = assignment['internship'] ?? {};
     final company = internship['company'] ?? {};
     final comments = log['comments'] as List? ?? [];
+    final attachments = log['attachments'] as List? ?? [];
 
     return ListView(
       padding: const EdgeInsets.all(20),
@@ -257,6 +259,12 @@ class _DosenLogDetailPageState extends State<DosenLogDetailPage> {
             ],
           ),
         ),
+
+        const SizedBox(height: 24),
+
+        // Bukti aktivitas mahasiswa
+        buildSectionTitle('Bukti Aktivitas (${attachments.length})'),
+        buildAttachments(attachments),
 
         const SizedBox(height: 24),
 
@@ -468,6 +476,243 @@ class _DosenLogDetailPageState extends State<DosenLogDetailPage> {
           ),
         ],
       ),
+    );
+  }
+
+  // Membuat URL publik untuk mengakses file lampiran.
+  // file_path dari database sudah berbentuk: attachments/nama-file.jpg
+
+  String attachmentUrl(String filePath) {
+    final fileName = filePath.split('/').last;
+
+    return 'http://127.0.0.1:8000/media/$fileName';
+  }
+
+  // Membuka gambar dalam tampilan besar dan mendukung zoom.
+  void openImagePreview(String imageUrl, String fileName) {
+    showDialog(
+      context: context,
+      barrierColor: Colors.black87,
+      builder: (dialogContext) {
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.all(12),
+          child: Stack(
+            children: [
+              Center(
+                child: InteractiveViewer(
+                  minScale: 0.8,
+                  maxScale: 5,
+                  child: Image.network(
+                    imageUrl,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) {
+                      return const Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text(
+                          'Gambar tidak dapat ditampilkan.',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 4,
+                right: 4,
+                child: IconButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  icon: const Icon(Icons.close, color: Colors.white),
+                  tooltip: 'Tutup',
+                ),
+              ),
+              Positioned(
+                left: 12,
+                right: 48,
+                top: 14,
+                child: Text(
+                  fileName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // Membuka PDF/file di tab browser baru.
+  Future<void> openAttachmentFile(String fileUrl) async {
+    final uri = Uri.tryParse(fileUrl);
+
+    if (uri == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Alamat lampiran tidak valid.')),
+      );
+      return;
+    }
+
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Lampiran gagal dibuka.')));
+    }
+  }
+
+  // Menampilkan lampiran aktivitas mahasiswa.
+  Widget buildAttachments(List attachments) {
+    if (attachments.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: const Text(
+          'Belum ada lampiran.',
+          style: TextStyle(color: Colors.grey, fontSize: 13),
+        ),
+      );
+    }
+
+    return Column(
+      children: attachments.map((item) {
+        final attachment = Map<String, dynamic>.from(item);
+        final fileName = (attachment['file_name'] ?? 'Lampiran').toString();
+        final filePath = (attachment['file_path'] ?? '').toString();
+        final fileType = (attachment['file_type'] ?? '').toString();
+        final isImage = fileType.startsWith('image/');
+        final fileUrl = attachmentUrl(filePath);
+
+        return Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (isImage)
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(9),
+                    onTap: () => openImagePreview(fileUrl, fileName),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(9),
+                      child: Image.network(
+                        fileUrl,
+                        width: double.infinity,
+                        height: 200,
+                        fit: BoxFit.contain,
+                        loadingBuilder: (context, child, progress) {
+                          if (progress == null) return child;
+                          return const SizedBox(
+                            height: 200,
+                            child: Center(child: CircularProgressIndicator()),
+                          );
+                        },
+                        errorBuilder: (context, error, stackTrace) {
+                          return const SizedBox(
+                            height: 120,
+                            child: Center(
+                              child: Icon(
+                                Icons.broken_image_outlined,
+                                size: 40,
+                                color: Colors.grey,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(9),
+                    onTap: () => openAttachmentFile(fileUrl),
+                    child: Container(
+                      width: double.infinity,
+                      height: 100,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: const Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.picture_as_pdf_rounded,
+                            color: Colors.red,
+                            size: 42,
+                          ),
+                          SizedBox(height: 5),
+                          Text(
+                            'Ketuk untuk membuka PDF',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF991B1B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Icon(
+                    isImage
+                        ? Icons.image_outlined
+                        : Icons.picture_as_pdf_outlined,
+                    color: primaryColor,
+                    size: 19,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      fileName,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => openAttachmentFile(fileUrl),
+                    icon: const Icon(
+                      Icons.open_in_new_rounded,
+                      size: 19,
+                      color: primaryColor,
+                    ),
+                    tooltip: 'Buka lampiran',
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      }).toList(),
     );
   }
 }

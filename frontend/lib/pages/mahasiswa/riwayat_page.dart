@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../service/api_service.dart';
 
@@ -462,6 +464,80 @@ class _RiwayatPageState extends State<RiwayatPage> {
     );
   }
 
+  void showImagePreview(String imageUrl, String fileName) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return Dialog(
+          backgroundColor: Colors.black,
+          insetPadding: const EdgeInsets.all(12),
+          child: Stack(
+            children: [
+              InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 4,
+                child: Center(
+                  child: Image.network(
+                    imageUrl,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) {
+                      return const Icon(
+                        Icons.broken_image,
+                        color: Colors.white,
+                        size: 50,
+                      );
+                    },
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 8,
+                right: 8,
+                child: IconButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  icon: const Icon(Icons.close, color: Colors.white),
+                ),
+              ),
+              Positioned(
+                bottom: 8,
+                left: 12,
+                right: 12,
+                child: Text(
+                  fileName,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> openPdf(String filePath) async {
+    final uri = Uri.parse(attachmentUrl(filePath));
+
+    try {
+      final opened = await launchUrl(
+        uri,
+        mode: LaunchMode.platformDefault,
+        webOnlyWindowName: '_blank',
+      );
+
+      if (!opened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('PDF tidak dapat dibuka.')),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Gagal membuka PDF: $e')));
+    }
+  }
+
   Widget buildAttachments(List attachments) {
     if (attachments.isEmpty) {
       return Column(
@@ -494,6 +570,7 @@ class _RiwayatPageState extends State<RiwayatPage> {
           final fileType = (attachment['file_type'] ?? '').toString();
           final filePath = attachment['file_path'] ?? '';
           final isImage = fileType.startsWith('image/');
+          final url = attachmentUrl(filePath);
 
           return Container(
             width: double.infinity,
@@ -508,42 +585,89 @@ class _RiwayatPageState extends State<RiwayatPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (isImage)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: Image.network(
-                      attachmentUrl(filePath),
-                      width: double.infinity,
-                      height: 180,
-                      fit: BoxFit.cover,
-                      loadingBuilder: (context, child, progress) {
-                        if (progress == null) return child;
+                  InkWell(
+                    onTap: () => showImagePreview(url, fileName.toString()),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Image.network(
+                            url,
+                            width: double.infinity,
+                            height: 180,
+                            fit: BoxFit.contain,
+                            loadingBuilder: (context, child, progress) {
+                              if (progress == null) return child;
 
-                        return const SizedBox(
-                          height: 180,
-                          child: Center(child: CircularProgressIndicator()),
-                        );
-                      },
-                      errorBuilder: (context, error, stackTrace) {
-                        return const SizedBox(
-                          height: 100,
-                          child: Center(
-                            child: Icon(
-                              Icons.broken_image_outlined,
-                              size: 35,
-                              color: Colors.grey,
+                              return const SizedBox(
+                                height: 180,
+                                child: Center(
+                                  child: CircularProgressIndicator(),
+                                ),
+                              );
+                            },
+                            errorBuilder: (context, error, stackTrace) {
+                              return const SizedBox(
+                                height: 100,
+                                child: Center(
+                                  child: Icon(
+                                    Icons.broken_image_outlined,
+                                    size: 35,
+                                    color: Colors.grey,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                          Positioned(
+                            right: 8,
+                            bottom: 8,
+                            child: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: Colors.black54,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(
+                                Icons.zoom_in,
+                                color: Colors.white,
+                                size: 20,
+                              ),
                             ),
                           ),
-                        );
-                      },
+                        ],
+                      ),
                     ),
                   )
                 else
-                  const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Icon(
-                      Icons.picture_as_pdf_outlined,
-                      size: 40,
-                      color: Colors.red,
+                  InkWell(
+                    onTap: () => openPdf(filePath.toString()),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(vertical: 18),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Column(
+                        children: [
+                          const Icon(
+                            Icons.picture_as_pdf,
+                            color: Colors.red,
+                            size: 42,
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            'Ketuk untuk membuka PDF',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.grey.shade700,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
 
@@ -568,6 +692,18 @@ class _RiwayatPageState extends State<RiwayatPage> {
                         ),
                       ),
                     ),
+                    if (isImage)
+                      const Icon(
+                        Icons.open_in_full,
+                        color: Colors.grey,
+                        size: 17,
+                      )
+                    else
+                      const Icon(
+                        Icons.open_in_new,
+                        color: Colors.grey,
+                        size: 17,
+                      ),
                   ],
                 ),
               ],
@@ -603,7 +739,6 @@ class _RiwayatPageState extends State<RiwayatPage> {
 
   Future<void> editLog(Map<String, dynamic> log) async {
     final titleController = TextEditingController(text: log['title'] ?? '');
-
     final descriptionController = TextEditingController(
       text: log['description'] ?? '',
     );
@@ -611,6 +746,20 @@ class _RiwayatPageState extends State<RiwayatPage> {
     DateTime date = DateTime.parse(log['activity_date'].toString());
     TimeOfDay start = parseTime(log['start_time']);
     TimeOfDay end = parseTime(log['end_time']);
+
+    // Lampiran yang sudah tersimpan di server.
+    List<Map<String, dynamic>> existingAttachments =
+        (log['attachments'] as List? ?? [])
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+
+    // Lampiran baru yang dipilih mahasiswa.
+    List<PlatformFile> selectedAttachments = [];
+
+    // ID lampiran lama yang akan dihapus.
+    List<int> removedAttachmentIds = [];
+
+    bool isSaving = false;
 
     String dateText() =>
         '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
@@ -620,45 +769,76 @@ class _RiwayatPageState extends State<RiwayatPage> {
 
     final messenger = ScaffoldMessenger.of(context);
 
-    Future<void> submitEdit(String status, BuildContext dialogContext) async {
-      if (titleController.text.trim().isEmpty ||
-          descriptionController.text.trim().isEmpty) {
+    Future<void> pickEditAttachments(
+      StateSetter setDialogState,
+      BuildContext formContext,
+    ) async {
+      final remainingSlots =
+          5 - existingAttachments.length - selectedAttachments.length;
+
+      if (remainingSlots <= 0) {
         messenger.showSnackBar(
-          const SnackBar(content: Text('Judul dan deskripsi wajib diisi.')),
+          const SnackBar(content: Text('Maksimal hanya 5 file lampiran.')),
         );
         return;
       }
 
-      if (timeText(end).compareTo(timeText(start)) <= 0) {
+      final pickedFiles = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
+      );
+
+      if (!mounted || !formContext.mounted || pickedFiles.isEmpty) {
+        return;
+      }
+
+      if (pickedFiles.length > remainingSlots) {
         messenger.showSnackBar(
-          const SnackBar(
-            content: Text('Waktu selesai harus setelah waktu mulai.'),
+          SnackBar(
+            content: Text(
+              'Kamu hanya bisa menambahkan $remainingSlots file lagi.',
+            ),
           ),
         );
         return;
       }
 
-      final result = await ApiService.updateDailyLog(
-        id: log['id'],
-        activityDate: dateText(),
-        title: titleController.text.trim(),
-        description: descriptionController.text.trim(),
-        startTime: timeText(start),
-        endTime: timeText(end),
-        status: status,
-      );
+      final validFiles = <PlatformFile>[];
 
-      if (!mounted || !dialogContext.mounted) return;
+      for (final file in pickedFiles) {
+        final extension = (file.extension ?? '').toLowerCase();
 
-      Navigator.pop(dialogContext);
+        if (!['jpg', 'jpeg', 'png', 'pdf'].contains(extension)) {
+          messenger.showSnackBar(
+            SnackBar(content: Text('Format ${file.name} tidak didukung.')),
+          );
+          continue;
+        }
 
-      messenger.showSnackBar(
-        SnackBar(content: Text(result['message'] ?? 'Proses selesai.')),
-      );
+        final fileSize = file.lengthSync() ?? await file.length();
 
-      if (result['success'] == true) {
-        await loadLogs();
+        if (fileSize == null || fileSize > 5 * 1024 * 1024) {
+          messenger.showSnackBar(
+            SnackBar(content: Text('${file.name} melebihi batas 5 MB.')),
+          );
+          continue;
+        }
+
+        try {
+          await file.readAsBytes();
+        } catch (e) {
+          messenger.showSnackBar(
+            SnackBar(content: Text('File ${file.name} tidak dapat dibaca.')),
+          );
+          continue;
+        }
+
+        validFiles.add(file);
       }
+
+      setDialogState(() {
+        selectedAttachments.addAll(validFiles);
+      });
     }
 
     await showDialog(
@@ -666,133 +846,429 @@ class _RiwayatPageState extends State<RiwayatPage> {
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (formContext, setDialogState) {
-            return AlertDialog(
-              title: const Text('Edit Draft'),
-              content: SingleChildScrollView(
+            Future<void> submitEdit(String status) async {
+              if (isSaving) return;
+
+              if (titleController.text.trim().isEmpty ||
+                  descriptionController.text.trim().isEmpty) {
+                messenger.showSnackBar(
+                  const SnackBar(
+                    content: Text('Judul dan deskripsi wajib diisi.'),
+                  ),
+                );
+                return;
+              }
+
+              if (timeText(end).compareTo(timeText(start)) <= 0) {
+                messenger.showSnackBar(
+                  const SnackBar(
+                    content: Text('Waktu selesai harus setelah waktu mulai.'),
+                  ),
+                );
+                return;
+              }
+
+              if (existingAttachments.length + selectedAttachments.length > 5) {
+                messenger.showSnackBar(
+                  const SnackBar(
+                    content: Text('Maksimal hanya 5 file lampiran.'),
+                  ),
+                );
+                return;
+              }
+
+              setDialogState(() => isSaving = true);
+
+              final result = await ApiService.updateDailyLog(
+                id: log['id'],
+                activityDate: dateText(),
+                title: titleController.text.trim(),
+                description: descriptionController.text.trim(),
+                startTime: timeText(start),
+                endTime: timeText(end),
+                status: status,
+                attachments: selectedAttachments,
+                removeAttachmentIds: removedAttachmentIds,
+              );
+
+              if (!mounted || !formContext.mounted) return;
+
+              if (result['success'] == true) {
+                Navigator.pop(dialogContext);
+
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      result['message'] ?? 'Laporan berhasil diperbarui.',
+                    ),
+                  ),
+                );
+
+                await loadLogs();
+              } else {
+                setDialogState(() => isSaving = false);
+
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      result['message'] ?? 'Gagal memperbarui laporan.',
+                    ),
+                  ),
+                );
+              }
+            }
+
+            Widget attachmentPreview({
+              required String fileName,
+              required bool isImage,
+              required Widget preview,
+              required VoidCallback onRemove,
+            }) {
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Tanggal Aktivitas'),
-                      subtitle: Text(dateText()),
-                      trailing: const Icon(Icons.calendar_month),
-                      onTap: () async {
-                        final picked = await showDatePicker(
-                          context: formContext,
-                          initialDate: date,
-                          firstDate: DateTime(2020),
-                          lastDate: DateTime(2035),
-                        );
-
-                        if (picked != null) {
-                          setDialogState(() => date = picked);
-                        }
-                      },
-                    ),
-                    TextField(
-                      controller: titleController,
-                      decoration: const InputDecoration(
-                        labelText: 'Judul kegiatan',
-                      ),
-                    ),
-                    TextField(
-                      controller: descriptionController,
-                      maxLines: 4,
-                      decoration: const InputDecoration(
-                        labelText: 'Deskripsi kegiatan',
-                      ),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Waktu Mulai'),
-                      subtitle: Text(timeText(start)),
-                      trailing: const Icon(Icons.access_time),
-                      onTap: () async {
-                        final picked = await showTimePicker(
-                          context: formContext,
-                          initialTime: start,
-                        );
-
-                        if (picked != null) {
-                          setDialogState(() => start = picked);
-                        }
-                      },
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Waktu Selesai'),
-                      subtitle: Text(timeText(end)),
-                      trailing: const Icon(Icons.access_time),
-                      onTap: () async {
-                        final picked = await showTimePicker(
-                          context: formContext,
-                          initialTime: end,
-                        );
-
-                        if (picked != null) {
-                          setDialogState(() => end = picked);
-                        }
-                      },
+                    if (isImage)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: preview,
+                      )
+                    else
+                      SizedBox(height: 65, child: Center(child: preview)),
+                    const SizedBox(height: 7),
+                    Row(
+                      children: [
+                        Icon(
+                          isImage
+                              ? Icons.image_outlined
+                              : Icons.picture_as_pdf_outlined,
+                          color: primaryColor,
+                          size: 19,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            fileName,
+                            style: const TextStyle(fontSize: 12),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Hapus lampiran',
+                          onPressed: isSaving ? null : onRemove,
+                          icon: const Icon(
+                            Icons.close,
+                            color: Colors.red,
+                            size: 20,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
+                ),
+              );
+            }
+
+            return AlertDialog(
+              title: const Text('Edit Draft'),
+              content: SizedBox(
+                width: 420,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Tanggal Aktivitas'),
+                        subtitle: Text(dateText()),
+                        trailing: const Icon(Icons.calendar_month),
+                        onTap: isSaving
+                            ? null
+                            : () async {
+                                final picked = await showDatePicker(
+                                  context: formContext,
+                                  initialDate: date,
+                                  firstDate: DateTime(2020),
+                                  lastDate: DateTime(2035),
+                                );
+
+                                if (picked != null) {
+                                  setDialogState(() => date = picked);
+                                }
+                              },
+                      ),
+                      TextField(
+                        controller: titleController,
+                        enabled: !isSaving,
+                        decoration: const InputDecoration(
+                          labelText: 'Judul kegiatan',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: descriptionController,
+                        enabled: !isSaving,
+                        maxLines: 4,
+                        decoration: const InputDecoration(
+                          labelText: 'Deskripsi kegiatan',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Waktu Mulai'),
+                        subtitle: Text(timeText(start)),
+                        trailing: const Icon(Icons.access_time),
+                        onTap: isSaving
+                            ? null
+                            : () async {
+                                final picked = await showTimePicker(
+                                  context: formContext,
+                                  initialTime: start,
+                                );
+
+                                if (picked != null) {
+                                  setDialogState(() => start = picked);
+                                }
+                              },
+                      ),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Waktu Selesai'),
+                        subtitle: Text(timeText(end)),
+                        trailing: const Icon(Icons.access_time),
+                        onTap: isSaving
+                            ? null
+                            : () async {
+                                final picked = await showTimePicker(
+                                  context: formContext,
+                                  initialTime: end,
+                                );
+
+                                if (picked != null) {
+                                  setDialogState(() => end = picked);
+                                }
+                              },
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Bagian lampiran.
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Bukti Aktivitas',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            '${existingAttachments.length + selectedAttachments.length}/5 file',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey.shade600,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+
+                      if (existingAttachments.isEmpty &&
+                          selectedAttachments.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Text(
+                            'Belum ada lampiran.',
+                            style: TextStyle(color: Colors.grey.shade600),
+                          ),
+                        ),
+
+                      // Lampiran lama.
+                      ...existingAttachments.map((attachment) {
+                        final fileName = attachment['file_name'] ?? 'Lampiran';
+                        final fileType = (attachment['file_type'] ?? '')
+                            .toString();
+                        final filePath = attachment['file_path'] ?? '';
+                        final isImage = fileType.startsWith('image/');
+
+                        return attachmentPreview(
+                          fileName: fileName.toString(),
+                          isImage: isImage,
+                          preview: isImage
+                              ? Image.network(
+                                  attachmentUrl(filePath),
+                                  width: double.infinity,
+                                  height: 130,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (context, error, stackTrace) {
+                                    return const SizedBox(
+                                      height: 80,
+                                      child: Center(
+                                        child: Icon(
+                                          Icons.broken_image_outlined,
+                                          size: 30,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                )
+                              : const Icon(
+                                  Icons.picture_as_pdf,
+                                  color: Colors.red,
+                                  size: 38,
+                                ),
+                          onRemove: () {
+                            final id = int.tryParse(
+                              attachment['id'].toString(),
+                            );
+
+                            if (id != null) {
+                              setDialogState(() {
+                                removedAttachmentIds.add(id);
+                                existingAttachments.remove(attachment);
+                              });
+                            }
+                          },
+                        );
+                      }),
+
+                      // Lampiran baru.
+                      ...selectedAttachments.map((file) {
+                        final extension = (file.extension ?? '').toLowerCase();
+                        final isImage = [
+                          'jpg',
+                          'jpeg',
+                          'png',
+                        ].contains(extension);
+
+                        return attachmentPreview(
+                          fileName: file.name,
+                          isImage: isImage,
+                          preview: isImage
+                              ? FutureBuilder(
+                                  future: file.readAsBytes(),
+                                  builder: (context, snapshot) {
+                                    if (snapshot.hasData) {
+                                      return Image.memory(
+                                        snapshot.data!,
+                                        width: double.infinity,
+                                        height: 130,
+                                        fit: BoxFit.cover,
+                                      );
+                                    }
+
+                                    return const SizedBox(
+                                      height: 80,
+                                      child: Center(
+                                        child: CircularProgressIndicator(),
+                                      ),
+                                    );
+                                  },
+                                )
+                              : const Icon(
+                                  Icons.picture_as_pdf,
+                                  color: Colors.red,
+                                  size: 38,
+                                ),
+                          onRemove: () {
+                            setDialogState(() {
+                              selectedAttachments.remove(file);
+                            });
+                          },
+                        );
+                      }),
+
+                      const SizedBox(height: 5),
+                      OutlinedButton.icon(
+                        onPressed: isSaving
+                            ? null
+                            : () => pickEditAttachments(
+                                setDialogState,
+                                formContext,
+                              ),
+                        icon: const Icon(Icons.attach_file),
+                        label: const Text('Tambah Lampiran'),
+                      ),
+                      Text(
+                        'Format: JPG, JPEG, PNG, PDF. Maks. 5 MB/file.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
+                  onPressed: isSaving
+                      ? null
+                      : () => Navigator.pop(dialogContext),
                   child: const Text('Batal'),
                 ),
-
-                // Simpan perubahan sebagai draft
                 TextButton(
-                  onPressed: () {
-                    submitEdit('draft', dialogContext);
-                  },
+                  onPressed: isSaving ? null : () => submitEdit('draft'),
                   child: const Text('Simpan Draft'),
                 ),
-
-                // Kirim laporan ke dosen
                 ElevatedButton(
-                  onPressed: () async {
-                    final confirmed = await showDialog<bool>(
-                      context: dialogContext,
-                      builder: (confirmContext) {
-                        return AlertDialog(
-                          title: const Text('Kirim Laporan?'),
-                          content: const Text(
-                            'Setelah dikirim, laporan tidak dapat diedit lagi. '
-                            'Pastikan semua informasi sudah benar.',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () {
-                                Navigator.pop(confirmContext, false);
-                              },
-                              child: const Text('Periksa Lagi'),
-                            ),
-                            ElevatedButton(
-                              onPressed: () {
-                                Navigator.pop(confirmContext, true);
-                              },
-                              child: const Text('Ya, Kirim'),
-                            ),
-                          ],
-                        );
-                      },
-                    );
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          final confirmed = await showDialog<bool>(
+                            context: dialogContext,
+                            builder: (confirmContext) {
+                              return AlertDialog(
+                                title: const Text('Kirim Laporan?'),
+                                content: const Text(
+                                  'Setelah dikirim, laporan tidak dapat '
+                                  'diedit lagi. Pastikan semua informasi '
+                                  'dan lampiran sudah benar.',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () {
+                                      Navigator.pop(confirmContext, false);
+                                    },
+                                    child: const Text('Periksa Lagi'),
+                                  ),
+                                  ElevatedButton(
+                                    onPressed: () {
+                                      Navigator.pop(confirmContext, true);
+                                    },
+                                    child: const Text('Ya, Kirim'),
+                                  ),
+                                ],
+                              );
+                            },
+                          );
 
-                    if (!mounted || !dialogContext.mounted) return;
+                          if (!mounted || !formContext.mounted) return;
 
-                    if (confirmed == true) {
-                      await submitEdit('submitted', dialogContext);
-                    }
-                  },
+                          if (confirmed == true) {
+                            await submitEdit('submitted');
+                          }
+                        },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: primaryColor,
                     foregroundColor: Colors.white,
                   ),
-                  child: const Text('Kirim ke Dosen'),
+                  child: isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Kirim ke Dosen'),
                 ),
               ],
             );

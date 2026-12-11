@@ -171,8 +171,8 @@ class DailyLogController extends Controller
             'data' => $log,
         ]);
     }
-
-    // Mengubah laporan yang masih berstatus draft
+ 
+    // Mengubah laporan draft beserta lampirannya
     public function update(Request $request, $id)
     {
         if ($error = $this->checkMahasiswa($request)) {
@@ -197,6 +197,7 @@ class DailyLogController extends Controller
             ], 403);
         }
 
+        // Validasi data laporan dan lampiran
         $validated = $request->validate([
             'activity_date' => 'sometimes|required|date',
             'title' => 'sometimes|required|string|max:255',
@@ -204,30 +205,115 @@ class DailyLogController extends Controller
             'start_time' => 'sometimes|nullable|date_format:H:i',
             'end_time' => 'sometimes|nullable|date_format:H:i',
             'status' => 'sometimes|required|in:draft,submitted',
+
+            'attachments' => 'nullable|array|max:5',
+            'attachments.*' => 'file|mimes:jpg,jpeg,png,pdf|max:5120',
+
+            'remove_attachment_ids' => 'nullable|array',
+            'remove_attachment_ids.*' => 'integer|distinct',
         ]);
 
         $startTime = $validated['start_time'] ?? $log->start_time;
         $endTime = $validated['end_time'] ?? $log->end_time;
 
-        if (
-            $startTime &&
-            $endTime &&
-            $endTime <= $startTime
-        ) {
+        if ($startTime && $endTime && $endTime <= $startTime) {
             return response()->json([
                 'success' => false,
                 'message' => 'Waktu selesai harus setelah waktu mulai.',
             ], 422);
         }
 
-        $log->update($validated);
+        // Ambil file baru dan ID lampiran yang ingin dihapus
+        $files = $request->file('attachments', []);
+        $removeIds = $validated['remove_attachment_ids'] ?? [];
+
+        unset(
+            $validated['attachments'],
+            $validated['remove_attachment_ids']
+        );
+
+        // Pastikan lampiran yang dihapus milik laporan ini
+        $attachmentsToRemove = $log->attachments()
+            ->whereIn('id', $removeIds)
+            ->get();
+
+        if ($attachmentsToRemove->count() !== count($removeIds)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Lampiran yang ingin dihapus tidak valid.',
+            ], 422);
+        }
+
+        // Maksimal 5 lampiran setelah perubahan
+        $remainingCount = $log->attachments()->count()
+            - $attachmentsToRemove->count();
+
+        if ($remainingCount + count($files) > 5) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Maksimal hanya 5 lampiran untuk satu laporan.',
+            ], 422);
+        }
+
+        $storedPaths = [];
+        $removedPaths = [];
+
+        try {
+            $updatedLog = DB::transaction(function () use (
+                $log,
+                $validated,
+                $attachmentsToRemove,
+                $files,
+                &$storedPaths,
+                &$removedPaths
+            ) {
+                // Perbarui data laporan
+                $log->update($validated);
+
+                // Hapus metadata lampiran yang dipilih
+                foreach ($attachmentsToRemove as $attachment) {
+                    $removedPaths[] = $attachment->file_path;
+                    $attachment->delete();
+                }
+
+                // Simpan lampiran baru
+                foreach ($files as $file) {
+                    $path = $file->store('attachments', 'public');
+
+                    if (!$path) {
+                        throw new \RuntimeException(
+                            'Gagal menyimpan file lampiran.'
+                        );
+                    }
+
+                    $storedPaths[] = $path;
+
+                    $log->attachments()->create([
+                        'file_name' => $file->getClientOriginalName(),
+                        'file_path' => $path,
+                        'file_type' => $file->getMimeType(),
+                        'file_size' => $file->getSize(),
+                    ]);
+                }
+
+                return $log->load('attachments');
+            });
+        } catch (\Throwable $e) {
+            // Bersihkan file baru jika transaksi gagal
+            Storage::disk('public')->delete($storedPaths);
+
+            throw $e;
+        }
+
+        // Hapus file fisik setelah transaksi database berhasil
+        Storage::disk('public')->delete($removedPaths);
 
         return response()->json([
             'success' => true,
-            'message' => $log->status === 'submitted'
+            'message' => $updatedLog->status === 'submitted'
                 ? 'Laporan berhasil dikirim.'
                 : 'Draft laporan berhasil diperbarui.',
-            'data' => $log->fresh(),
+            'data' => $updatedLog,
         ]);
     }
 }
